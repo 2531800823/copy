@@ -47,7 +47,7 @@ jobs:
       - name: 安装依赖
         env:
           npm_config_registry: https://registry.npmjs.org/
-          npm_config_electron_mirror: https://github.com/electron/electron/releases/download/v
+          npm_config_electron_mirror: https://github.com/electron/electron/releases/download/
           npm_config_electron_builder_binaries_mirror: https://github.com/electron-userland/electron-builder-binaries/releases/download/
         run: pnpm install --frozen-lockfile
 
@@ -91,7 +91,7 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: packages/desktop
         env:
-          npm_config_electron_mirror: https://github.com/electron/electron/releases/download/v
+          npm_config_electron_mirror: https://github.com/electron/electron/releases/download/
           npm_config_electron_builder_binaries_mirror: https://github.com/electron-userland/electron-builder-binaries/releases/download/
         run: pnpm exec electron-builder --config ./electron-builder.js --win nsis --x64 --publish never
 
@@ -105,7 +105,7 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          npm_config_electron_mirror: https://github.com/electron/electron/releases/download/v
+          npm_config_electron_mirror: https://github.com/electron/electron/releases/download/
           npm_config_electron_builder_binaries_mirror: https://github.com/electron-userland/electron-builder-binaries/releases/download/
         run: pnpm exec electron-builder --config ./electron-builder.js --mac dmg zip --universal --publish never
 
