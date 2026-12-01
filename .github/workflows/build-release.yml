@@ -98,6 +98,7 @@ jobs:
       - name: 构建 macOS 安装包
         if: runner.os == 'macOS'
         working-directory: packages/desktop
+        shell: bash
         env:
           CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
@@ -107,7 +108,12 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           npm_config_electron_mirror: https://github.com/electron/electron/releases/download/
           npm_config_electron_builder_binaries_mirror: https://github.com/electron-userland/electron-builder-binaries/releases/download/
-        run: pnpm exec electron-builder --config ./electron-builder.js --mac dmg zip --universal --publish never
+        run: |
+          # electron-builder 会把空的 CSC_LINK 当作证书路径，未配置证书时需移除该变量。
+          if [[ -z "$CSC_LINK" ]]; then
+            unset CSC_LINK CSC_KEY_PASSWORD
+          fi
+          pnpm exec electron-builder --config ./electron-builder.js --mac dmg zip --universal --publish never
 
       - name: 整理构建产物
         shell: bash
