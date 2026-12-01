@@ -1,12 +1,8 @@
 import type {Container} from 'inversify';
-import type {ChildProcessWithoutNullStreams} from 'node:child_process';
 import type {Subscription} from 'rxjs';
 import type {PartialConfig} from '@/common/config';
 import type {ServiceInstanceMapping, ServiceMapping} from '@/services';
-import {spawn} from 'node:child_process';
-import path from 'node:path';
-import fs from 'node:fs';
-import {app, BrowserWindow, dialog, Menu, screen} from 'electron';
+import {BrowserWindow, dialog, Menu} from 'electron';
 import {debounceTime, filter} from 'rxjs/operators';
 import {isDev, preloadPath} from '@/common';
 import {EnumServiceKey} from '@/services/type';
@@ -27,9 +23,6 @@ export class MainApplication {
   private _container!: Container;
   private _isInitialized = false;
   private _mainWindow: BrowserWindow | null = null;
-  private _dropWindow: BrowserWindow | null = null;
-  private _dragMonitorProcess: ChildProcessWithoutNullStreams | null = null;
-  private _dropWindowHideTimer: NodeJS.Timeout | null = null;
   private _isQuitting = false;
   private _subscriptions = new Set<Subscription>();
 
@@ -271,8 +264,6 @@ export class MainApplication {
       await this._createMainWindow();
     }
 
-    await this._createDropWindow();
-
     if (this._mainWindow) {
       this.getService(EnumServiceKey.WindowStateManager).start(this._mainWindow);
     }
@@ -281,7 +272,6 @@ export class MainApplication {
     this.getService(EnumServiceKey.AutoUpdaterService).init();
 
     this.getService(EnumServiceKey.CustomEventService).createMainWin$.next();
-    this._startDragMonitor();
 
     if (contextZipPath) {
       await this._handleExtractZipFromContextMenu(contextZipPath);
@@ -290,6 +280,7 @@ export class MainApplication {
     logger.info('MainApplication', '应用准备就绪处理完成');
   }
 
+  /** 处理资源管理器右键菜单的解压请求，并显示解压错误。 */
   private async _handleExtractZipFromContextMenu(zipPath: string): Promise<void> {
     try {
       const result = await this.getService(EnumServiceKey.ArchiveService).extractZipAndOpen(
@@ -311,7 +302,6 @@ export class MainApplication {
    */
   private async _onBeforeQuit(): Promise<void> {
     this._isQuitting = true;
-    this._stopDragMonitor();
     // 停止应用
     await this.stop();
   }
@@ -378,6 +368,14 @@ export class MainApplication {
     // 移除应用菜单
     Menu.setApplicationMenu(null);
 
+    /** 用户关闭主窗口时隐藏到托盘，显式退出时正常关闭。 */
+    this._mainWindow.on('close', (event) => {
+      if (this._isQuitting) return;
+
+      event.preventDefault();
+      this._mainWindow?.hide();
+    });
+
     // 设置窗口关闭事件（直接在窗口上监听，不通过事件管理器）
     this._mainWindow.on('closed', () => {
       logger.info(
@@ -391,50 +389,6 @@ export class MainApplication {
     await this._loadWindow();
 
     logger.info('MainApplication', '主窗口创建完成');
-  }
-
-  private async _createDropWindow(): Promise<void> {
-    if (this._dropWindow && !this._dropWindow.isDestroyed()) {
-      return;
-    }
-
-    const {x, y} = this._getDropWindowBounds();
-
-    this._dropWindow = new BrowserWindow({
-      width: 280,
-      height: 170,
-      x,
-      y,
-      frame: false,
-      transparent: true,
-      resizable: false,
-      maximizable: false,
-      minimizable: false,
-      skipTaskbar: true,
-      show: false,
-      alwaysOnTop: true,
-      autoHideMenuBar: true,
-      backgroundColor: '#00000000',
-      webPreferences: {
-        preload: preloadPath,
-        webSecurity: true,
-        nodeIntegration: true,
-        contextIsolation: true,
-        allowRunningInsecureContent: true,
-      },
-    });
-
-    this._dropWindow.setAlwaysOnTop(true, 'floating');
-    this._dropWindow.setVisibleOnAllWorkspaces(true, {
-      visibleOnFullScreen: true,
-    });
-
-    this._dropWindow.on('closed', () => {
-      logger.info('MainApplication', 'ZIP 投放窗口已关闭');
-      this._dropWindow = null;
-    });
-
-    await this._loadDropWindow();
   }
 
   /**
@@ -476,131 +430,6 @@ export class MainApplication {
 
       throw error;
     }
-  }
-
-  private async _loadDropWindow(): Promise<void> {
-    if (!this._dropWindow) return;
-
-    const appUrl = this._config.get('appUrl');
-    const dropWindowUrl = new URL(appUrl);
-    dropWindowUrl.searchParams.set('window', 'drop');
-
-    await this._dropWindow.loadURL(dropWindowUrl.toString());
-    logger.info('MainApplication', `ZIP 投放窗口已加载: ${dropWindowUrl}`);
-  }
-
-  public showDropWindow(): void {
-    if (!this._dropWindow || this._dropWindow.isDestroyed()) {
-      void this._createDropWindow().then(() => this.showDropWindow());
-      return;
-    }
-
-    if (this._dropWindowHideTimer) {
-      clearTimeout(this._dropWindowHideTimer);
-      this._dropWindowHideTimer = null;
-    }
-
-    this._dropWindow.setBounds(this._getDropWindowBounds());
-    this._dropWindow.showInactive();
-  }
-
-  public hideDropWindow(delay = 600): void {
-    if (!this._dropWindow || this._dropWindow.isDestroyed()) return;
-
-    if (this._dropWindowHideTimer) {
-      clearTimeout(this._dropWindowHideTimer);
-    }
-
-    this._dropWindowHideTimer = setTimeout(() => {
-      this._dropWindow?.hide();
-      this._dropWindowHideTimer = null;
-    }, delay);
-  }
-
-  private _getDropWindowBounds() {
-    const width = 280;
-    const height = 170;
-    const workArea = screen.getPrimaryDisplay().workArea;
-    const margin = 18;
-
-    return {
-      width,
-      height,
-      x: workArea.x + workArea.width - width - margin,
-      y: workArea.y + margin,
-    };
-  }
-
-  private _startDragMonitor(): void {
-    if (process.platform !== 'win32' || this._dragMonitorProcess) return;
-
-    const scriptPath = isDev
-      ? path.join(app.getAppPath(), 'src/native/drag-monitor.ps1')
-      : path.join(process.resourcesPath, 'native/drag-monitor.ps1');
-
-    if (!fs.existsSync(scriptPath)) {
-      logger.error('MainApplication', '拖拽监听脚本不存在', {scriptPath});
-      return;
-    }
-
-    logger.info('MainApplication', '启动拖拽监听 helper', {scriptPath});
-
-    this._dragMonitorProcess = spawn(
-      'powershell.exe',
-      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath],
-      {
-        windowsHide: true,
-      }
-    );
-
-    this._dragMonitorProcess.stdout.on('data', (chunk) => {
-      const lines = chunk.toString().split(/\r?\n/).filter(Boolean);
-      lines.forEach((line: string) => {
-        try {
-          const event = JSON.parse(line) as {type?: string};
-          if (event.type === 'ready') {
-            logger.info('MainApplication', '拖拽监听 helper 已就绪');
-            return;
-          }
-          if (event.type === 'dragstart') {
-            logger.debug('MainApplication', '检测到系统拖拽开始');
-            this.showDropWindow();
-          }
-          else if (event.type === 'dragend') {
-            logger.debug('MainApplication', '检测到系统拖拽结束');
-            this.hideDropWindow();
-          }
-        } catch (error) {
-          logger.warn('MainApplication', '解析拖拽监听事件失败', {
-            line,
-            error,
-          });
-        }
-      });
-    });
-
-    this._dragMonitorProcess.stderr.on('data', (chunk) => {
-      logger.warn('MainApplication', '拖拽监听 helper 输出错误', chunk.toString());
-    });
-
-    this._dragMonitorProcess.on('error', (error) => {
-      logger.error('MainApplication', '拖拽监听 helper 启动失败', error);
-      this._dragMonitorProcess = null;
-    });
-
-    this._dragMonitorProcess.on('exit', (code, signal) => {
-      logger.info('MainApplication', '拖拽监听 helper 已退出', {code, signal});
-      this._dragMonitorProcess = null;
-
-      if (!this._isQuitting) {
-        setTimeout(() => this._startDragMonitor(), 1500);
-      }
-    });
-  }
-
-  private _stopDragMonitor(): void {
-    this._dragMonitorProcess?.kill();
-    this._dragMonitorProcess = null;
   }
 
   /**

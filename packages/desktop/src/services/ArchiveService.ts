@@ -1,15 +1,11 @@
-import type StoreManager from './store/storeManager'
 import {spawn} from 'node:child_process'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import {pathToFileURL} from 'node:url'
-import {dialog, type BrowserWindow, type OpenDialogOptions, shell} from 'electron'
+import {app, shell} from 'electron'
 import extract from 'extract-zip'
-import {inject, injectable} from 'inversify'
-import {dataPath} from '@/common/path'
+import {injectable} from 'inversify'
 import logger from './LoggerService'
-import {EnumStoreKey} from './store'
-import {EnumServiceKey} from './type'
 
 export interface ExtractZipResult {
   outputDir: string
@@ -17,48 +13,13 @@ export interface ExtractZipResult {
 
 @injectable()
 export class ArchiveService {
-  constructor(
-    @inject(EnumServiceKey.StoreManager)
-    private storeManager: StoreManager
-  ) {}
-
-  public async getWorkspaceDir(): Promise<string> {
-    const savedPath = this.storeManager.get(EnumStoreKey.ARCHIVE_WORKSPACE_DIR)
-    const workspaceDir = savedPath || path.join(dataPath, 'workspaces')
-    await fs.mkdir(workspaceDir, {recursive: true})
-    return workspaceDir
-  }
-
-  public async selectWorkspaceDir(
-    window: BrowserWindow | null
-  ): Promise<string | null> {
-    const currentDir = await this.getWorkspaceDir()
-    const options: OpenDialogOptions = {
-      title: '选择 ZIP 工作目录',
-      defaultPath: currentDir,
-      properties: ['openDirectory', 'createDirectory'],
-    }
-
-    const result = window
-      ? await dialog.showOpenDialog(window, options)
-      : await dialog.showOpenDialog(options)
-
-    if (result.canceled || !result.filePaths[0]) {
-      return null
-    }
-
-    const selectedDir = result.filePaths[0]
-    await fs.mkdir(selectedDir, {recursive: true})
-    this.storeManager.set(EnumStoreKey.ARCHIVE_WORKSPACE_DIR, selectedDir)
-    logger.info('Archive', 'ZIP 工作目录已更新', selectedDir)
-    return selectedDir
-  }
-
+  /** 在桌面 mubu-log 下解压 ZIP，按需创建目录，并用 VSCode 打开结果。 */
   public async extractZipAndOpen(zipPath: string): Promise<ExtractZipResult> {
     const normalizedZipPath = path.resolve(zipPath)
     await this.validateZipPath(normalizedZipPath)
 
-    const workspaceDir = await this.getWorkspaceDir()
+    const workspaceDir = path.join(app.getPath('desktop'), 'mubu-log')
+    await fs.mkdir(workspaceDir, {recursive: true})
     const outputDir = await this.createOutputDir(workspaceDir, normalizedZipPath)
 
     await extract(normalizedZipPath, {
