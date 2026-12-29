@@ -5,6 +5,8 @@ export interface Tag {
   id: string;
   name: string;
   color?: string;
+  /** 为 true 时仅在「管理标签」中显示，旧数据默认可见。 */
+  hidden?: boolean;
 }
 
 /**

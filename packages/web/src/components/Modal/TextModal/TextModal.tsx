@@ -3,7 +3,7 @@ import {Input, Modal, TextArea} from '@douyinfe/semi-ui';
 import classnames from 'classnames';
 import {useState} from 'react';
 import {v4 as uuidv4} from 'uuid';
-import useCardStore from '../../../store/useCardStore';
+import useCardStore, {useVisibleTags} from '../../../store/useCardStore';
 import styles from './TextModal.module.less';
 import useModalStore from '../../../store/useModal';
 
@@ -18,35 +18,34 @@ const TextModalModal: FC<TextModalModalProps> = (props) => {
 
   const {setTextModal} = useModalStore();
 
-  const {tags, addCard} = useCardStore();
+  const tags = useVisibleTags();
+  const addCard = useCardStore((state) => state.addCard);
 
-  const [activeTag, setActiveTag] = useState<string[]>([tags[0].id]);
+  const [activeTag, setActiveTag] = useState<string | undefined>(tags[0]?.id);
 
   const [content, setContent] = useState('');
 
   const [title, setTitle] = useState('');
 
+  /** 只保存仍可见的选择，防止通过快捷键隐藏标签后误关联新卡片。 */
   const handleOk = () => {
+    const selectedTag = tags.find((tag) => tag.id === activeTag);
     addCard({
       id: uuidv4(),
       content,
       title,
-      tags: activeTag,
+      tags: selectedTag ? [selectedTag.id] : [],
       categoryId: 'text',
       copyCount: 0,
     });
     setTitle('');
     setContent('');
-    setActiveTag([tags[0].id]);
     setTextModal({visible: false});
   };
 
+  /** 新增文本沿用单选，再次点击可取消选择。 */
   const handleTagClick = (id: string) => {
-    if (activeTag.includes(id)) {
-      setActiveTag(activeTag.filter((tag) => tag !== id));
-    } else {
-      setActiveTag([id]);
-    }
+    setActiveTag(activeTag === id ? undefined : id);
   };
 
   if (!visible) return null;
@@ -70,7 +69,7 @@ const TextModalModal: FC<TextModalModalProps> = (props) => {
       />
       <div className={styles.tags}>
         {tags.map((item) => {
-          const isSelected = activeTag.includes(item.id);
+          const isSelected = activeTag === item.id;
 
           return (
             <div

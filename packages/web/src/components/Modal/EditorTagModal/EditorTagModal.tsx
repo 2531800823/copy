@@ -1,5 +1,6 @@
 import type {DragEndEvent} from '@dnd-kit/core';
-import type {FC} from 'react';
+import type {FC, PointerEvent} from 'react';
+import type {Tag} from '../../../types';
 import {closestCenter, DndContext} from '@dnd-kit/core';
 import {
   SortableContext,
@@ -8,7 +9,7 @@ import {
 } from '@dnd-kit/sortable';
 import {CSS} from '@dnd-kit/utilities';
 import {IconDeleteStroked, IconEdit, IconPlus} from '@douyinfe/semi-icons';
-import {Button, Input, Modal, Toast} from '@douyinfe/semi-ui';
+import {Button, Input, Modal, Switch, Toast} from '@douyinfe/semi-ui';
 import {useState} from 'react';
 import {v4 as uuidv4} from 'uuid';
 import useCardStore from '../../../store/useCardStore';
@@ -26,17 +27,15 @@ interface EditorTagModalProps {
  * 可排序的单个标签组件
  */
 interface SortableTagProps {
-  id: string;
-  name: string;
-  color: string;
+  tag: Tag;
+  onVisibilityChange: (id: string, visible: boolean) => void;
   onEdit: (id: string) => void;
   onDelete: (id: string) => void;
 }
 
 const SortableTag: FC<SortableTagProps> = ({
-  id,
-  name,
-  color,
+  tag: {id, name, color, hidden},
+  onVisibilityChange,
   onEdit,
   onDelete,
 }) => {
@@ -47,6 +46,11 @@ const SortableTag: FC<SortableTagProps> = ({
     transform: CSS.Transform.toString(transform),
     transition,
     opacity: isDragging ? 0.5 : 1,
+  };
+
+  /** 操作开关或按钮时不触发整行的拖拽排序。 */
+  const handleActionPointerDown = (event: PointerEvent) => {
+    event.stopPropagation();
   };
 
   return (
@@ -61,9 +65,22 @@ const SortableTag: FC<SortableTagProps> = ({
           className={styles.colorIndicator}
           style={{backgroundColor: color || '#1677ff'}}
         />
-        <span className={styles.tagName}>{name}</span>
+        <span className={styles.tagName} title={name}>
+          {name}
+        </span>
       </div>
-      <div className={styles.tagActions}>
+      <div
+        className={styles.tagActions}
+        onPointerDown={handleActionPointerDown}>
+        <label className={styles.visibility} htmlFor={`tag-visibility-${id}`}>
+          {hidden ? '已隐藏' : '已显示'}
+        </label>
+        <Switch
+          id={`tag-visibility-${id}`}
+          aria-label={`显示标签「${name}」`}
+          checked={!hidden}
+          onChange={(checked) => onVisibilityChange(id, checked)}
+        />
         <Button
           type="primary"
           theme="borderless"
@@ -142,6 +159,11 @@ const EditorTagModal: FC<EditorTagModalProps> = (props) => {
     });
 
     setNewTagName('');
+  };
+
+  /** 开关即时生效，隐藏的标签仍可在这里编辑、排序和恢复。 */
+  const handleVisibilityChange = (id: string, visible: boolean) => {
+    updateTag(id, {hidden: !visible});
   };
 
   /**
@@ -235,9 +257,8 @@ const EditorTagModal: FC<EditorTagModalProps> = (props) => {
                 {tags.map((tag) => (
                   <SortableTag
                     key={tag.id}
-                    id={tag.id}
-                    name={tag.name}
-                    color={tag.color || '#1677ff'}
+                    tag={tag}
+                    onVisibilityChange={handleVisibilityChange}
                     onEdit={handleEditTag}
                     onDelete={handleDeleteTag}
                   />

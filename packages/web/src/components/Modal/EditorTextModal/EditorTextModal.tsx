@@ -2,7 +2,7 @@ import type {FC} from 'react';
 import {Input, Modal, TextArea} from '@douyinfe/semi-ui';
 import classnames from 'classnames';
 import {useState} from 'react';
-import useCardStore from '../../../store/useCardStore';
+import useCardStore, {useVisibleTags} from '../../../store/useCardStore';
 import styles from './EditorTextModal.module.less';
 import useModalStore from '../../../store/useModal';
 
@@ -22,13 +22,13 @@ const EditorTextModal: FC<TextModalModalProps> = (props) => {
   const onCancel = () => {
     setEditorTextModal({visible: false});
   };
-  const {cards, tags, updateCard} = useCardStore();
+  const {cards, updateCard} = useCardStore();
+  const tags = useVisibleTags();
 
   const card = cards.find((item) => item.id === id);
 
-  const [activeTag, setActiveTag] = useState<string[]>(
-    card?.tags ?? [tags[0].id]
-  );
+  /** 仅过滤可选项，保存文本时保留原有的隐藏标签关联。 */
+  const [activeTag, setActiveTag] = useState<string[]>(card?.tags ?? []);
 
   const [content, setContent] = useState(card?.content ?? '');
 
@@ -43,7 +43,6 @@ const EditorTextModal: FC<TextModalModalProps> = (props) => {
     });
     setTitle('');
     setContent('');
-    setActiveTag([tags[0].id]);
     onOk();
   };
 

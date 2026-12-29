@@ -3,8 +3,8 @@ import {IconChevronDown} from '@douyinfe/semi-icons';
 import {Dropdown} from '@douyinfe/semi-ui';
 import {useDebounceFn} from 'ahooks';
 import classnames from 'classnames';
-import {useEffect, useRef, useState} from 'react';
-import useCardStore from '../../store/useCardStore';
+import {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import useCardStore, {useVisibleTags} from '../../store/useCardStore';
 import styles from './Tags.module.less';
 
 interface TagsProps {
@@ -16,7 +16,9 @@ interface TagsProps {
  * 当标签过多时自动折叠显示
  */
 const Tags: FC<TagsProps> = ({maxWidth}) => {
-  const {activeTag, tags, setActiveTag} = useCardStore();
+  const tags = useVisibleTags();
+  const activeTag = useCardStore((state) => state.activeTag);
+  const setActiveTag = useCardStore((state) => state.setActiveTag);
   const [visibleTags, setVisibleTags] = useState<number>(tags.length);
   const [needFolding, setNeedFolding] = useState<boolean>(false); // 是否需要折叠
   const tagsContainerRef = useRef<HTMLDivElement>(null);
@@ -29,9 +31,9 @@ const Tags: FC<TagsProps> = ({maxWidth}) => {
   const isDefault = activeTag === 'all';
 
   /**
-   * 计算可见标签数量
+   * 只测量允许显示的标签，折叠到「更多」的标签仍可选择。
    */
-  const {run: calculateVisibleTags} = useDebounceFn(
+  const {run: calculateVisibleTags, flush} = useDebounceFn(
     () => {
       if (!tagsContainerRef.current) return;
 
@@ -41,8 +43,8 @@ const Tags: FC<TagsProps> = ({maxWidth}) => {
 
       if (containerMaxWidth === 0) return;
 
-      const otherWidth = window.innerWidth > 500 ? 175 : 102;
-      // 保留给按钮组的最小空间 (50px) 和更多按钮的空间 (40px)
+      const otherWidth = window.innerWidth >= 500 ? 175 : 102;
+      // 扣除操作按钮和左右内边距。
       const availableWidth = containerMaxWidth - otherWidth - 24;
 
       // 计算所有标签的总宽度
@@ -66,14 +68,13 @@ const Tags: FC<TagsProps> = ({maxWidth}) => {
       // 宽度不够，计算能显示多少个标签
       // 计算默认"全部"标签的宽度
       const allTagWidth = tagRefs.current[0]?.offsetWidth || 0;
-      let usedWidth = 0; // 6px是标签间距
+      let usedWidth = allTagWidth + 24 + 6; // 预留折叠按钮和间距
 
       let visibleCount = 1; // 默认至少显示"全部"标签
 
       // 计算能显示多少个标签
-      for (let i = 0; i < tagRefs.current.length; i++) {
+      for (let i = 1; i <= tags.length; i++) {
         const tagWidth = tagRefs.current[i]?.offsetWidth || 0;
-        // 为"更多"按钮预留空间
         if (usedWidth + tagWidth + 6 > availableWidth) break;
 
         usedWidth += tagWidth + 6;
@@ -87,22 +88,19 @@ const Tags: FC<TagsProps> = ({maxWidth}) => {
     }
   );
 
-  // 监听窗口大小变化和标签数量变化
-  useEffect(() => {
+  /** 显隐或排序变化时立即重排，只有窗口缩放保留防抖。 */
+  useLayoutEffect(() => {
     calculateVisibleTags();
+    flush();
+  }, [tags, maxWidth, calculateVisibleTags, flush]);
+
+  useEffect(() => {
     window.addEventListener('resize', calculateVisibleTags);
 
     return () => {
       window.removeEventListener('resize', calculateVisibleTags);
     };
-  }, [tags.length, maxWidth]);
-
-  // 当组件挂载后和refs更新后再次计算
-  useEffect(() => {
-    // 使用setTimeout确保DOM已完全渲染
-    const timer = setTimeout(calculateVisibleTags, 0);
-    return () => clearTimeout(timer);
-  }, [tagRefs.current.length]);
+  }, [calculateVisibleTags]);
 
   // 渲染单个标签
   const renderTag = (
@@ -130,11 +128,11 @@ const Tags: FC<TagsProps> = ({maxWidth}) => {
   const renderDropdownMenu = () => {
     if (!needFolding || visibleTags >= tags.length + 1) return null;
 
-    const hiddenTags = tags.slice(visibleTags - 1);
+    const overflowTags = tags.slice(visibleTags - 1);
 
     return (
       <Dropdown.Menu>
-        {hiddenTags.map((item) => {
+        {overflowTags.map((item) => {
           const isSelected = activeTag === item.id;
           const tagColor = item.color || '#1677ff'; // 提供默认颜色
           return (
@@ -170,7 +168,7 @@ const Tags: FC<TagsProps> = ({maxWidth}) => {
           return renderTag(item.id, item.name, tagColor, isSelected);
         })}
 
-        {/* 更多标签下拉菜单：只在需要折叠且有标签被隐藏时显示 */}
+        {/* 仅在可见标签放不下时显示折叠菜单 */}
         {needFolding && visibleTags < tags.length + 1 && (
           <Dropdown
             trigger="click"
@@ -183,7 +181,10 @@ const Tags: FC<TagsProps> = ({maxWidth}) => {
         )}
       </div>
 
-      <div style={{opacity: 0, position: 'absolute', top: -999}}>
+      <div
+        className={styles.tags}
+        aria-hidden="true"
+        style={{visibility: 'hidden', position: 'fixed', width: 'max-content'}}>
         <div
           ref={(ref) => {
             tagRefs.current[0] = ref;

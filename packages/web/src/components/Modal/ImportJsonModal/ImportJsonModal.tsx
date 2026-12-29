@@ -122,6 +122,7 @@ const ImportJsonModal: FC<ImportJsonProps> = (props) => {
             // 添加新标签，生成新ID
             const newTag: Omit<Tag, 'id'> = {
               name: tag.name,
+              hidden: tag.hidden === true,
               color:
                 tag.color ||
                 `#${Math.floor(Math.random() * 0xffffff)

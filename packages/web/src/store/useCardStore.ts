@@ -1,5 +1,5 @@
 import type {Card, Tag} from '../types';
-import {v4 as uuidv4} from 'uuid';
+import {useMemo} from 'react';
 import {create} from 'zustand';
 import {createJSONStorage, persist} from 'zustand/middleware';
 
@@ -24,6 +24,11 @@ interface CardState {
 
   // 导入数据操作
   importData: (data: {cards: Card[]; tags: Tag[]}) => void;
+}
+
+/** 标签隐藏或被移除后回到「全部」，避免继续按不可见的标签筛选。 */
+function resolveActiveTag(tags: Tag[], id: string) {
+  return tags.some((tag) => tag.id === id && !tag.hidden) ? id : 'all';
 }
 
 /**
@@ -90,12 +95,14 @@ const useCardStore = create<CardState>()(
           tags: [...state.tags, {...tag}],
         })),
 
+      /** 更新可见性时同步修正筛选项，保留卡片上的标签关联。 */
       updateTag: (id, updatedTag) =>
-        set((state) => ({
-          tags: state.tags.map((tag) =>
+        set((state) => {
+          const tags = state.tags.map((tag) =>
             tag.id === id ? {...tag, ...updatedTag} : tag
-          ),
-        })),
+          );
+          return {tags, activeTag: resolveActiveTag(tags, state.activeTag)};
+        }),
 
       deleteTag: (id) =>
         set((state) => {
@@ -105,8 +112,10 @@ const useCardStore = create<CardState>()(
             tags: card.tags.filter((tagId) => tagId !== id),
           }));
 
+          const tags = state.tags.filter((tag) => tag.id !== id);
           return {
-            tags: state.tags.filter((tag) => tag.id !== id),
+            tags,
+            activeTag: resolveActiveTag(tags, state.activeTag),
             cards: updatedCards,
           };
         }),
@@ -135,14 +144,15 @@ const useCardStore = create<CardState>()(
           return {tags};
         }),
 
-      setActiveTag: (id) => set({activeTag: id}),
+      setActiveTag: (id) =>
+        set((state) => ({activeTag: resolveActiveTag(state.tags, id)})),
 
       /**
        * 导入数据，完全覆盖现有数据
        * @param data 要导入的数据，包含cards和tags
        */
       importData: (data) =>
-        set(() => {
+        set((state) => {
           // 为了保持数据的完整性，我们需要确保导入的数据符合我们的结构要求
           const importedCards = Array.isArray(data.cards) ? data.cards : [];
           const importedTags = Array.isArray(data.tags) ? data.tags : [];
@@ -167,14 +177,32 @@ const useCardStore = create<CardState>()(
               : [],
           }));
 
-          return {cards, tags};
+          return {
+            cards,
+            tags,
+            activeTag: resolveActiveTag(tags, state.activeTag),
+          };
         }),
     }),
     {
       name: 'card-store',
       storage: createJSONStorage(() => localStorage),
+      /** 恢复本地数据时也检查筛选项，兼容旧数据和隐藏中的标签。 */
+      merge: (persisted, current) => {
+        const state = {...current, ...(persisted as Partial<CardState>)};
+        return {
+          ...state,
+          activeTag: resolveActiveTag(state.tags, state.activeTag),
+        };
+      },
     }
   )
 );
+
+/** 首页和文本弹窗仅展示可见标签，管理与备份仍使用完整列表。 */
+export function useVisibleTags() {
+  const tags = useCardStore((state) => state.tags);
+  return useMemo(() => tags.filter((tag) => !tag.hidden), [tags]);
+}
 
 export default useCardStore;
